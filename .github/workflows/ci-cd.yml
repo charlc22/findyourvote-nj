@@ -1,0 +1,132 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, claude/** ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x]
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Run linter
+      run: npm run lint --if-present
+      continue-on-error: true
+
+    - name: Build React app
+      run: npm run build
+      env:
+        CI: false
+
+    - name: Run tests
+      run: npm test -- --coverage --watchAll=false
+      env:
+        CI: true
+
+    - name: Upload build artifacts
+      uses: actions/upload-artifact@v4
+      if: matrix.node-version == '20.x'
+      with:
+        name: build
+        path: build/
+        retention-days: 7
+
+    - name: Upload test coverage
+      uses: actions/upload-artifact@v4
+      if: matrix.node-version == '20.x'
+      with:
+        name: coverage
+        path: coverage/
+        retention-days: 7
+
+  backend-check:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20.x'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Check backend server syntax
+      run: node -c server/server.js
+
+    - name: Check API routes syntax
+      run: node -c server/routes/api.js
+
+    - name: Check database config syntax
+      run: node -c server/config/db.js
+
+  security-scan:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20.x'
+        cache: 'npm'
+
+    - name: Run security audit
+      run: npm audit --audit-level=moderate
+      continue-on-error: true
+
+    - name: Check for outdated dependencies
+      run: npm outdated || true
+
+  # Uncomment this job when ready to deploy to production
+  # deploy:
+  #   needs: [build-and-test, backend-check, security-scan]
+  #   runs-on: ubuntu-latest
+  #   if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+  #
+  #   steps:
+  #   - name: Checkout code
+  #     uses: actions/checkout@v4
+  #
+  #   - name: Download build artifacts
+  #     uses: actions/download-artifact@v4
+  #     with:
+  #       name: build
+  #       path: build/
+  #
+  #   # Add your deployment steps here
+  #   # Example for Railway:
+  #   # - name: Deploy to Railway
+  #   #   uses: bervProject/railway-deploy@main
+  #   #   with:
+  #   #     railway_token: ${{ secrets.RAILWAY_TOKEN }}
+  #   #     service: findyourvote-nj
+  #
+  #   # Example for Render:
+  #   # - name: Deploy to Render
+  #   #   run: |
+  #   #     curl -X POST ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
